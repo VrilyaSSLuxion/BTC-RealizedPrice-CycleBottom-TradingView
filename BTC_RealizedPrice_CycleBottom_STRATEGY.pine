@@ -1,0 +1,563 @@
+//@version=6
+// ═══════════════════════════════════════════════════════════════════════════════
+//  BTC Realized Price · Multi-Source & Zyklus-Boden-Modell  — STRATEGIE-VERSION
+//  Gleiche Logik wie der Indikator, plus Entry/Exit-Regeln und Performance-Stats.
+// ───────────────────────────────────────────────────────────────────────────────
+//  Eigenständige, erweiterte Umsetzung – inspiriert von Open-Source-Ansätzen wie
+//  "Realized Price by Baal Hadad v2", aber komplett neu aufgebaut.
+//
+//  Module
+//   1) Multi-Source Realized Price  (CoinMetrics live via TradingView + manuelle
+//      Masken für Glassnode, CryptoQuant, CoinGlass, Bitcoin Magazine Pro)
+//   2) 10 Zyklus-Indikatoren, einzeln an/aus, Schwelle und Gewicht einstellbar
+//   3) Meta-Score "Boden-Wahrscheinlichkeit" (gewichteter Anteil aktiver Signale)
+//   4) Backtest der Realized-Price-Kreuzungen (Dips vs. nachhaltige Brüche,
+//      Max-Drawdown je Zyklus, aktueller Abstand)
+//   5) Optionale Buy/Sell-Labels mit Bestätigungsfilter (X Tage)
+//   6) Dashboard-Tabelle + Linien, Support-Band, Alerts
+//
+//  Hinweise
+//   • Für BTCUSD (z. B. INDEX:BTCUSD, BITSTAMP:BTCUSD) im 1D-Chart oder höher.
+//   • Werte, die TradingView nicht liefert (Glassnode, LTH-SOPR, RHODL …), werden
+//     als "manuell" geführt und gelten nur für die LETZTE Kerze. Die historische
+//     Score-Hintergrundfärbung nutzt daher nur die berechneten Indikatoren.
+//   • Puell Multiple und AHR999 werden aus dem Preis + Halving-Schema berechnet
+//     (Näherung, kein Bezug auf echte Miner-Erlöse inkl. Fees).
+//
+//  Strategie-Hinweise
+//   • Long-Entry auf bestätigter RP-Kreuzung nach oben (optional Score-Filter),
+//     Exit auf bestätigter Kreuzung nach unten, optional Stop-Loss / MVRV-Take-Profit.
+//   • Der Score-Filter nutzt historisch NUR die berechneten Indikatoren
+//     (MVRV, Puell, 200W-MA, AHR999) – manuelle Werte kennen keine Historie.
+//   • Orders werden zum Open der Folgekerze ausgeführt (kein Look-ahead).
+//
+//  Roadmap (vorgemerkt): MT4/MT5 Indikator + EA.
+// ═══════════════════════════════════════════════════════════════════════════════
+strategy("BTC Realized Price · Cycle-Bottom Strategy", shorttitle = "RP Strategy", overlay = true, max_labels_count = 500, initial_capital = 10000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, commission_type = strategy.commission.percent, commission_value = 0.1, slippage = 0, pyramiding = 0, process_orders_on_close = false)
+
+// ═══════════════════════════════ INPUTS ═══════════════════════════════════════
+
+// ── 1 · Realized-Price-Quellen ──────────────────────────────────────────────────
+G_RP = "1 · Realized Price – Quellen"
+symRealCap = input.string("COINMETRICS:BTC_MARKETCAPREAL", "Realized-Cap-Symbol (TV)", group = G_RP, tooltip = "Realized Cap in USD. Realized Price = Realized Cap / Umlaufmenge.")
+symSupply  = input.string("GLASSNODE:BTC_SUPPLY", "Umlaufmenge-Symbol (TV)", group = G_RP, tooltip = "Fallback, falls nicht verfügbar: CRYPTOCAP:BTC (Market Cap) / BTC-Tagesschluss.")
+useSmooth  = input.bool(false, "EMA-Glättung", inline = "sm", group = G_RP)
+smoothLen  = input.int(30, "Länge", minval = 1, inline = "sm", group = G_RP)
+
+gnRP   = input.float(0.0, "Glassnode RP $", minval = 0, inline = "gn", group = G_RP, tooltip = "0 = kein Wert eingetragen")
+gnType = input.string("Paid", "", options = ["Free", "Paid"], inline = "gn", group = G_RP)
+cqRP   = input.float(0.0, "CryptoQuant RP $", minval = 0, inline = "cq", group = G_RP)
+cqType = input.string("Paid", "", options = ["Free", "Paid"], inline = "cq", group = G_RP)
+cgRP   = input.float(0.0, "CoinGlass RP $", minval = 0, inline = "cg", group = G_RP)
+cgType = input.string("Free", "", options = ["Free", "Paid"], inline = "cg", group = G_RP)
+bmRP   = input.float(0.0, "BM Pro RP $", minval = 0, inline = "bm", group = G_RP)
+bmType = input.string("Free", "", options = ["Free", "Paid"], inline = "bm", group = G_RP)
+
+// ── 2 · Zyklus-Indikatoren (An/Aus · Schwelle · Gewicht · ggf. manueller Wert) ──
+G_IND = "2 · Zyklus-Indikatoren"
+mvrvOn  = input.bool(true, "MVRV Ratio <", inline = "mvrv", group = G_IND)
+mvrvThr = input.float(1.0, "", step = 0.05, inline = "mvrv", group = G_IND)
+mvrvW   = input.float(1.0, "Gew.", minval = 0, step = 0.5, inline = "mvrv", group = G_IND)
+
+lthOn   = input.bool(true, "LTH-SOPR <", inline = "lth", group = G_IND)
+lthThr  = input.float(1.0, "", step = 0.01, inline = "lth", group = G_IND)
+lthW    = input.float(1.0, "Gew.", minval = 0, step = 0.5, inline = "lth", group = G_IND)
+lthVal  = input.float(0.94, "   ↳ LTH-SOPR Wert (manuell)", minval = 0, step = 0.01, group = G_IND)
+
+puellOn  = input.bool(true, "Puell Multiple <", inline = "pm", group = G_IND)
+puellThr = input.float(0.6, "", step = 0.05, inline = "pm", group = G_IND)
+puellW   = input.float(1.0, "Gew.", minval = 0, step = 0.5, inline = "pm", group = G_IND)
+
+wmaOn   = input.bool(true, "Preis < 200W-MA ×", inline = "wma", group = G_IND)
+wmaFac  = input.float(1.0, "", step = 0.05, inline = "wma", group = G_IND)
+wmaW    = input.float(1.0, "Gew.", minval = 0, step = 0.5, inline = "wma", group = G_IND)
+
+mineOn  = input.bool(true, "Preis < Mining-Kosten", inline = "mine", group = G_IND)
+mineTol = input.float(0.0, "Tol. %", step = 1, inline = "mine", group = G_IND)
+mineW   = input.float(1.0, "Gew.", minval = 0, step = 0.5, inline = "mine", group = G_IND)
+mineVal = input.float(62862.0, "   ↳ Produktionskosten $ (manuell)", minval = 0, group = G_IND)
+
+ahrOn   = input.bool(true, "AHR999 <", inline = "ahr", group = G_IND)
+ahrThr  = input.float(0.45, "", step = 0.05, inline = "ahr", group = G_IND)
+ahrW    = input.float(1.0, "Gew.", minval = 0, step = 0.5, inline = "ahr", group = G_IND)
+
+riskOn  = input.bool(true, "On-Chain Risk <", inline = "risk", group = G_IND)
+riskThr = input.float(0.1, "", step = 0.01, inline = "risk", group = G_IND)
+riskW   = input.float(1.0, "Gew.", minval = 0, step = 0.5, inline = "risk", group = G_IND)
+riskVal = input.float(0.167, "   ↳ On-Chain Risk Wert (manuell)", minval = 0, step = 0.001, group = G_IND)
+
+rhodlOn  = input.bool(true, "RHODL Ratio", inline = "rh", group = G_IND)
+rhodlDir = input.string(">", "", options = [">", "<"], inline = "rh", group = G_IND)
+rhodlThr = input.float(4.0, "", step = 0.1, inline = "rh", group = G_IND)
+rhodlW   = input.float(1.0, "Gew.", minval = 0, step = 0.5, inline = "rh", group = G_IND)
+rhodlVal = input.float(4.5, "   ↳ RHODL Wert (manuell)", minval = 0, step = 0.1, group = G_IND, tooltip = "Richtung '>' = hoher Wert gilt als Boden-Signal (Vorgabe). Klassisch markieren niedrige RHODL-Werte Böden → dann '<' wählen und Schwelle anpassen.")
+
+slOn    = input.bool(true, "STH-RP > LTH-RP (Bull-Bestätigung)", inline = "sl", group = G_IND)
+slW     = input.float(1.0, "Gew.", minval = 0, step = 0.5, inline = "sl", group = G_IND)
+sthVal  = input.float(0.0, "   ↳ STH Realized Price $ (manuell)", minval = 0, group = G_IND)
+lthRPv  = input.float(0.0, "   ↳ LTH Realized Price $ (manuell)", minval = 0, group = G_IND)
+
+rrOn    = input.bool(true, "Reserve Risk <", inline = "rr", group = G_IND)
+rrThr   = input.float(0.0026, "", step = 0.0001, inline = "rr", group = G_IND)
+rrW     = input.float(1.0, "Gew.", minval = 0, step = 0.5, inline = "rr", group = G_IND)
+rrVal   = input.float(0.0, "   ↳ Reserve Risk Wert (manuell)", minval = 0, step = 0.0001, group = G_IND)
+
+// ── 3 · Meta-Score ──────────────────────────────────────────────────────────────
+G_SC = "3 · Meta-Score"
+scoreBgOn = input.bool(true, "Hintergrund färben, wenn Score ≥", inline = "sc", group = G_SC)
+scoreThr  = input.float(60.0, "%", minval = 0, maxval = 100, inline = "sc", group = G_SC)
+
+// ── 4 · Backtest ────────────────────────────────────────────────────────────────
+G_BT = "4 · Backtest & Zyklus-Analyse"
+sustainDays = input.int(30, "Nachhaltiger Bruch ab (Tage)", minval = 1, group = G_BT)
+maxCycles   = input.int(5, "Zyklen im Dashboard", minval = 0, maxval = 8, group = G_BT)
+
+// ── 5 · Labels ──────────────────────────────────────────────────────────────────
+G_LB = "5 · Buy/Sell-Labels"
+showLabels  = input.bool(false, "Buy/Sell-Labels anzeigen (Orders werden ohnehin markiert)", group = G_LB)
+confirmDays = input.int(0, "Bestätigung: Kreuzung muss X Tage bestehen", minval = 0, group = G_LB, tooltip = "0 = Signal direkt auf der Kreuzungskerze.")
+
+// ── 6 · Darstellung ─────────────────────────────────────────────────────────────
+G_VIS = "6 · Darstellung"
+rpColor    = input.color(#f7931a, "Realized Price", inline = "rpc", group = G_VIS)
+rpWidth    = input.int(3, "Stärke", minval = 1, maxval = 5, inline = "rpc", group = G_VIS)
+showSrc    = input.bool(false, "Einzelquellen-Linien", group = G_VIS)
+showLevels = input.bool(true, "200W-MA & Mining-Kosten-Linie", group = G_VIS)
+showSthLth = input.bool(false, "STH/LTH-RP-Linien", group = G_VIS)
+recentBars = input.int(120, "Manuelle Linien: letzte N Kerzen", minval = 10, group = G_VIS)
+showBand   = input.bool(true, "Support-Band bei", inline = "band", group = G_VIS)
+bandPct    = input.float(75.0, "% des RP", minval = 1, maxval = 100, inline = "band", group = G_VIS)
+
+// ── 7 · Dashboard ───────────────────────────────────────────────────────────────
+G_TAB = "7 · Dashboard"
+showTable = input.bool(true, "Dashboard anzeigen", group = G_TAB)
+tabPosStr = input.string("Oben rechts", "Position", options = ["Oben rechts", "Oben links", "Unten rechts", "Unten links", "Mitte rechts"], group = G_TAB)
+tabSizeStr = input.string("Klein", "Schriftgröße", options = ["Winzig", "Klein", "Normal"], group = G_TAB)
+showBtRows = input.bool(true, "Backtest-Zeilen anzeigen", group = G_TAB)
+
+// ── 8 · Strategie ───────────────────────────────────────────────────────────────
+G_ST = "8 · Strategie"
+entryMode   = input.string("RP-Kreuzung", "Entry-Modus", options = ["RP-Kreuzung", "RP-Kreuzung + Score-Filter", "Score-Schwelle"], group = G_ST, tooltip = "RP-Kreuzung: bestätigter Buy.\nRP-Kreuzung + Score-Filter: Buy nur, wenn der Score in den letzten N Kerzen die Entry-Schwelle erreicht hat.\nScore-Schwelle: Entry, sobald der Score die Schwelle von unten kreuzt (Exit weiter über RP-Sell / SL / TP).")
+entryScore  = input.float(50.0, "Entry-Score ≥ %", minval = 0, maxval = 100, inline = "es", group = G_ST)
+scoreLookbk = input.int(365, "Lookback (Kerzen)", minval = 1, inline = "es", group = G_ST)
+allowShort  = input.bool(false, "Short-Trades erlauben (Sell-Signal = Short)", group = G_ST)
+stopOn      = input.bool(false, "Stop-Loss", inline = "stp", group = G_ST)
+stopPct     = input.float(30.0, "% vom Einstieg", minval = 0.1, step = 1, inline = "stp", group = G_ST)
+tpOn        = input.bool(false, "Take-Profit bei MVRV >", inline = "tp", group = G_ST)
+tpMvrv      = input.float(3.5, "", minval = 1, step = 0.1, inline = "tp", group = G_ST)
+startDate   = input.time(timestamp("UTC", 2011, 1, 1, 0, 0), "Backtest ab", group = G_ST)
+showStRows  = input.bool(true, "Strategie-Stats im Dashboard", group = G_ST)
+
+// ═══════════════════════════════ HELFER ═══════════════════════════════════════
+int GENESIS = timestamp("UTC", 2009, 1, 3, 0, 0)   // Genesis-Block
+const float MS_DAY = 86400000.0
+
+// Manueller Wert: 0 → na (nicht gesetzt)
+f_man(float v) =>
+    v > 0 ? v : na
+
+// Blockbelohnung nach Halving-Schema (UTC-Daten der Halvings, 2028 geschätzt)
+f_reward(int t) =>
+    t < timestamp("UTC", 2012, 11, 28, 0, 0) ? 50.0 : t < timestamp("UTC", 2016, 7, 9, 0, 0) ? 25.0 : t < timestamp("UTC", 2020, 5, 11, 0, 0) ? 12.5 : t < timestamp("UTC", 2024, 4, 20, 0, 0) ? 6.25 : t < timestamp("UTC", 2028, 4, 15, 0, 0) ? 3.125 : 1.5625
+
+// Tages-Berechnungen (werden per request.security im 1D-Kontext ausgeführt)
+f_daily() =>
+    // Puell Multiple ≈ tägliche Emission in USD / 365-Tage-Mittel
+    float rev   = 144.0 * f_reward(time) * close
+    float puell = rev / ta.sma(rev, 365)
+    // AHR999 = (Preis / 200T-geom. Mittel) × (Preis / exponentielle Wachstumsbewertung)
+    float age    = (time - GENESIS) / MS_DAY
+    float growth = math.pow(10, 5.84 * math.log10(age) - 17.01)
+    float gma200 = math.exp(ta.sma(math.log(close), 200))
+    float ahr    = (close / gma200) * (close / growth)
+    [puell, ahr]
+
+// Binärsignal: 1 = aktiv, 0 = inaktiv, na = aus / keine Daten
+f_sig(bool on, float v, float thr, bool below) =>
+    float s = na
+    if on and not na(v)
+        s := (below ? v < thr : v > thr) ? 1.0 : 0.0
+    s
+
+f_pct(float v) =>
+    na(v) ? "–" : (v >= 0 ? "+" : "") + str.tostring(v * 100, "0.0") + " %"
+
+f_num(float v, string fmt) =>
+    na(v) ? "–" : str.tostring(v, fmt)
+
+// ═══════════════════════════════ DATEN ════════════════════════════════════════
+realCap = request.security(symRealCap, "D", close, ignore_invalid_symbol = true)
+supplyA = request.security(symSupply, "D", close, ignore_invalid_symbol = true)
+mcapB   = request.security("CRYPTOCAP:BTC", "D", close, ignore_invalid_symbol = true)
+priceD  = request.security(syminfo.tickerid, "D", close)
+
+float supply = not na(supplyA) and supplyA > 0 ? supplyA : (not na(mcapB) and priceD > 0 ? mcapB / priceD : na)
+float cmRP   = not na(realCap) and supply > 0 ? realCap / supply : na
+
+// Hauptlinie (optional EMA-geglättet). ta.ema wird jede Kerze berechnet (Konsistenz).
+float rpEma = ta.ema(cmRP, smoothLen)
+float rp    = useSmooth ? rpEma : cmRP
+
+// Zusatz-Indikatoren
+float ma200w = request.security(syminfo.tickerid, "W", ta.sma(close, 200))
+[puell, ahr] = request.security(syminfo.tickerid, "D", f_daily())
+float mvrv = cmRP > 0 ? close / cmRP : na
+
+// Manuelle Werte gelten nur auf der letzten Kerze (kein Wissen über die Historie)
+bool  isLast = barstate.islast
+float lthV   = isLast ? f_man(lthVal)  : na
+float mineV  = isLast ? f_man(mineVal) : na
+float riskV  = isLast ? f_man(riskVal) : na
+float rhodlV = isLast ? f_man(rhodlVal) : na
+float rrV    = isLast ? f_man(rrVal)   : na
+float sthV   = isLast ? f_man(sthVal)  : na
+float lthRpV = isLast ? f_man(lthRPv)  : na
+
+// ═══════════════════════════════ SIGNALE & SCORE ══════════════════════════════
+sMvrv  = f_sig(mvrvOn,  mvrv, mvrvThr, true)
+sLth   = f_sig(lthOn,   lthV, lthThr, true)
+sPuell = f_sig(puellOn, puell, puellThr, true)
+sWma   = f_sig(wmaOn,   ma200w > 0 ? close / ma200w : na, wmaFac, true)
+sMine  = f_sig(mineOn,  mineV > 0 ? close / mineV : na, 1 + mineTol / 100, true)
+sAhr   = f_sig(ahrOn,   ahr, ahrThr, true)
+sRisk  = f_sig(riskOn,  riskV, riskThr, true)
+sRhodl = f_sig(rhodlOn, rhodlV, rhodlThr, rhodlDir == "<")
+sSl    = f_sig(slOn,    sthV > 0 and lthRpV > 0 ? sthV / lthRpV : na, 1.0, false)
+sRR    = f_sig(rrOn,    rrV, rrThr, true)
+
+sigs = array.from(sMvrv, sLth, sPuell, sWma, sMine, sAhr, sRisk, sRhodl, sSl, sRR)
+wts  = array.from(mvrvW, lthW, puellW, wmaW, mineW, ahrW, riskW, rhodlW, slW, rrW)
+
+float wSum = 0.0
+float wAct = 0.0
+int nAvail = 0
+int nAct   = 0
+for i = 0 to array.size(sigs) - 1
+    float s = array.get(sigs, i)
+    if not na(s)
+        float w = array.get(wts, i)
+        wSum += w
+        wAct += w * s
+        nAvail += 1
+        nAct += s == 1.0 ? 1 : 0
+float score = wSum > 0 ? 100.0 * wAct / wSum : na
+
+// ═══════════════════════════════ BACKTEST ═════════════════════════════════════
+// Zustand: 1 = über RP, -1 = unter RP, 0 = noch unbekannt
+var int   state       = 0
+var int   phaseStart  = na
+var float phaseMinDev = na
+var int   bullCross   = 0   // Kreuzungen nach oben
+var int   bearCross   = 0   // Kreuzungen nach unten
+var int   bullSust    = 0   // Über-RP-Phasen > N Tage
+var int   bullShort   = 0   // Fehlausbrüche (≤ N Tage)
+var int   bearSust    = 0   // nachhaltige Brüche unter RP (> N Tage)
+var int   bearShort   = 0   // kurze Dips (≤ N Tage)
+var float worstDD   = na
+var cycStart = array.new<int>()
+var cycDur   = array.new<float>()
+var cycDD    = array.new<float>()
+
+bool valid   = rp > 0
+bool crossUp = valid and state == -1 and close > rp
+bool crossDn = valid and state == 1 and close < rp
+
+if valid and state == 0
+    state       := close >= rp ? 1 : -1
+    phaseStart  := time
+    phaseMinDev := math.min(0.0, low / rp - 1)
+else if crossUp
+    // Ende einer Phase unter dem RP → Dip oder nachhaltiger Bruch?
+    float durD = (time - phaseStart) / MS_DAY
+    bullCross += 1
+    if durD > sustainDays
+        bearSust += 1
+        array.push(cycStart, phaseStart)
+        array.push(cycDur, durD)
+        array.push(cycDD, phaseMinDev)
+        worstDD := na(worstDD) ? phaseMinDev : math.min(worstDD, phaseMinDev)
+    else
+        bearShort += 1
+    state       := 1
+    phaseStart  := time
+    phaseMinDev := na
+else if crossDn
+    // Ende einer Phase über dem RP → war der Bull-Ausbruch nachhaltig?
+    float durU = (time - phaseStart) / MS_DAY
+    bearCross += 1
+    if durU > sustainDays
+        bullSust += 1
+    else
+        bullShort += 1
+    state       := -1
+    phaseStart  := time
+    phaseMinDev := math.min(0.0, low / rp - 1)
+else if valid and state == -1
+    phaseMinDev := math.min(phaseMinDev, low / rp - 1)
+
+float distRP    = valid ? close / rp - 1 : na
+float phaseDays = not na(phaseStart) ? (time - phaseStart) / MS_DAY : na
+
+// ═══════════════════════════════ BUY/SELL MIT BESTÄTIGUNG ═════════════════════
+var bool upPend = false
+var bool dnPend = false
+var int  upTime = na
+var int  dnTime = na
+if crossUp
+    upPend := true
+    upTime := time
+    dnPend := false
+if crossDn
+    dnPend := true
+    dnTime := time
+    upPend := false
+
+bool buySig  = false
+bool sellSig = false
+if upPend and close > rp and (time - upTime) / MS_DAY >= confirmDays
+    buySig := true
+    upPend := false
+if dnPend and close < rp and (time - dnTime) / MS_DAY >= confirmDays
+    sellSig := true
+    dnPend  := false
+
+// ═══════════════════════════════ STRATEGIE-AUSFÜHRUNG ═════════════════════════
+bool  inRange   = time >= startDate
+float scoreZ    = nz(score)
+bool  scoreSeen = ta.highest(scoreZ, scoreLookbk) >= entryScore
+bool  longCond  = switch entryMode
+    "RP-Kreuzung + Score-Filter" => buySig and scoreSeen
+    "Score-Schwelle"             => scoreZ >= entryScore and nz(score[1]) < entryScore
+    => buySig
+
+// Buy & Hold-Vergleich: Preis zu Beginn des Backtest-Zeitraums merken
+var float bhStart = na
+if inRange and na(bhStart)
+    bhStart := close
+
+if inRange
+    // Entries (Market-Order, Ausführung zum Open der nächsten Kerze)
+    if longCond and strategy.position_size <= 0
+        strategy.entry("Long", strategy.long, comment = "RP ↑")
+    if allowShort and sellSig and strategy.position_size >= 0
+        strategy.entry("Short", strategy.short, comment = "RP ↓")
+
+    // Exits Long (bei erlaubtem Short dreht strategy.entry die Position automatisch)
+    if strategy.position_size > 0
+        if sellSig and not allowShort
+            strategy.close("Long", comment = "RP ↓ Exit")
+        if tpOn and mvrv > tpMvrv
+            strategy.close("Long", comment = "MVRV-TP")
+        if stopOn
+            strategy.exit("SL Long", from_entry = "Long", stop = strategy.position_avg_price * (1 - stopPct / 100), comment = "SL")
+
+    // Exits Short (nur nötig, wenn der Long-Entry nicht ohnehin auf buySig dreht)
+    if strategy.position_size < 0
+        if buySig and entryMode != "RP-Kreuzung"
+            strategy.close("Short", comment = "RP ↑ Exit")
+        if stopOn
+            strategy.exit("SL Short", from_entry = "Short", stop = strategy.position_avg_price * (1 + stopPct / 100), comment = "SL")
+
+// ═══════════════════════════════ PLOTS ════════════════════════════════════════
+bool recent = bar_index >= last_bar_index - recentBars
+
+pRP   = plot(rp, "Realized Price (Hauptlinie)", color = rpColor, linewidth = rpWidth)
+pBand = plot(showBand ? rp * bandPct / 100 : na, "Support-Band", color = color.new(color.red, 40), linewidth = 1)
+fill(pRP, pBand, color = showBand ? color.new(color.red, 88) : na, title = "Kapitulationszone")
+
+plot(showSrc and useSmooth ? cmRP : na, "CoinMetrics RP (roh)", color = color.new(rpColor, 50), linewidth = 1)
+plot(showSrc and recent ? f_man(gnRP) : na, "Glassnode RP", color = color.aqua, style = plot.style_linebr)
+plot(showSrc and recent ? f_man(cqRP) : na, "CryptoQuant RP", color = color.blue, style = plot.style_linebr)
+plot(showSrc and recent ? f_man(cgRP) : na, "CoinGlass RP", color = color.teal, style = plot.style_linebr)
+plot(showSrc and recent ? f_man(bmRP) : na, "BM Pro RP", color = color.purple, style = plot.style_linebr)
+
+plot(showLevels and wmaOn ? ma200w : na, "200-Wochen-MA", color = color.new(color.fuchsia, 0), linewidth = 2)
+plot(showLevels and mineOn and recent ? f_man(mineVal) : na, "Mining-Produktionskosten", color = color.new(color.yellow, 0), linewidth = 2, style = plot.style_linebr)
+plot(showSthLth and recent ? f_man(sthVal) : na, "STH Realized Price", color = color.lime, style = plot.style_linebr)
+plot(showSthLth and recent ? f_man(lthRPv) : na, "LTH Realized Price", color = color.maroon, style = plot.style_linebr)
+
+plotshape(showLabels and buySig, "Buy", shape.labelup, location.belowbar, color.new(color.green, 0), text = "▲ BUY", textcolor = color.white, size = size.small)
+plotshape(showLabels and sellSig, "Sell", shape.labeldown, location.abovebar, color.new(color.red, 0), text = "▼ SELL", textcolor = color.white, size = size.small)
+
+// Hintergrund: historisch nur berechnete Indikatoren, auf der letzten Kerze inkl. manueller
+bgcolor(scoreBgOn and score >= scoreThr ? color.new(color.green, 85) : na, title = "Score-Hintergrund")
+
+// ═══════════════════════════════ ALERTS ═══════════════════════════════════════
+// In Strategien gibt es kein alertcondition(): Order-Fills und alert()-Aufrufe
+// lösen Alerts aus ("Alert erstellen" → Bedingung = diese Strategie).
+if buySig
+    alert("BTC hat den Realized Price nach oben gekreuzt (bestätigt).", alert.freq_once_per_bar_close)
+if sellSig
+    alert("BTC hat den Realized Price nach unten gekreuzt (bestätigt).", alert.freq_once_per_bar_close)
+if score >= scoreThr and not (score[1] >= scoreThr)
+    alert("Boden-Wahrscheinlichkeit hat die Schwelle überschritten.", alert.freq_once_per_bar_close)
+
+// ═══════════════════════════════ DASHBOARD ════════════════════════════════════
+tabPos = switch tabPosStr
+    "Oben links"   => position.top_left
+    "Unten rechts" => position.bottom_right
+    "Unten links"  => position.bottom_left
+    "Mitte rechts" => position.middle_right
+    => position.top_right
+tabSz = switch tabSizeStr
+    "Winzig" => size.tiny
+    "Normal" => size.normal
+    => size.small
+
+C_BG   = color.new(#131722, 5)
+C_HEAD = color.new(#2a2e39, 0)
+C_SEC  = color.new(#1e3a5f, 0)
+C_TXT  = color.new(#d1d4dc, 0)
+C_ON   = color.new(#26a69a, 0)
+C_OFF  = color.new(#787b86, 0)
+C_WARN = color.new(#ff9800, 0)
+C_BAD  = color.new(#ef5350, 0)
+
+var table dash = table.new(tabPos, 5, 60, bgcolor = C_BG, border_color = color.new(#363a45, 0), border_width = 1, frame_color = color.new(#363a45, 0), frame_width = 1)
+
+// Eine Tabellenzeile (5 Spalten) schreiben
+f_row(table t, int r, string a, string b, string c, string d, string e, color bg, color fg, color stCol) =>
+    table.cell(t, 0, r, a, bgcolor = bg, text_color = fg, text_size = tabSz, text_halign = text.align_left)
+    table.cell(t, 1, r, b, bgcolor = bg, text_color = fg, text_size = tabSz, text_halign = text.align_right)
+    table.cell(t, 2, r, c, bgcolor = bg, text_color = fg, text_size = tabSz)
+    table.cell(t, 3, r, d, bgcolor = bg, text_color = fg, text_size = tabSz, text_halign = text.align_right)
+    table.cell(t, 4, r, e, bgcolor = bg, text_color = stCol, text_size = tabSz)
+
+// Zusammengeführte Zeile über alle 5 Spalten
+f_wide(table t, int r, string txt, color bg, color fg, string sz) =>
+    table.cell(t, 0, r, txt, bgcolor = bg, text_color = fg, text_size = sz, text_halign = text.align_left)
+    table.merge_cells(t, 0, r, 4, r)
+
+// Status-Text + Farbe für einen Indikator
+f_status(bool on, float s) =>
+    string txt = not on ? "aus" : na(s) ? "n/a" : s == 1.0 ? "● AKTIV" : "○ inaktiv"
+    color col  = not on ? C_OFF : na(s) ? C_WARN : s == 1.0 ? C_ON : C_OFF
+    [txt, col]
+
+// Abstand eines Ratio-Werts zur Schwelle als Text
+f_thr(float v, float thr, string op) =>
+    "Schw. " + op + str.tostring(thr, "0.00##") + (na(v) or thr == 0 ? "" : " · " + f_pct(v / thr - 1))
+
+if barstate.islast and showTable
+    table.clear(dash, 0, 0, 4, 59)
+    int r = 0
+
+    // ── Kopf & Meta-Score ──
+    f_wide(dash, r, "₿ Realized Price · Multi-Source & Zyklus-Boden-Modell", C_HEAD, C_TXT, tabSz)
+    r += 1
+    color scCol = na(score) ? C_OFF : color.from_gradient(score, 0, 100, C_BAD, C_ON)
+    f_wide(dash, r, "Boden-Wahrscheinlichkeit: " + (na(score) ? "–" : str.tostring(score, "0") + " %"), scCol, color.white, size.large)
+    r += 1
+    f_wide(dash, r, str.format("{0} von {1} verfügbaren Signalen aktiv (gewichtet) · BTC {2}", nAct, nAvail, str.tostring(close, "#,###")), C_BG, C_TXT, tabSz)
+    r += 1
+
+    // ── Warnungen ──
+    if not timeframe.isdwm
+        f_wide(dash, r, "⚠ Bitte Tageschart (1D) oder höher verwenden.", C_BG, C_WARN, tabSz)
+        r += 1
+    if syminfo.basecurrency != "BTC"
+        f_wide(dash, r, "⚠ Indikator ist für BTC-Charts ausgelegt.", C_BG, C_WARN, tabSz)
+        r += 1
+    if na(cmRP)
+        f_wide(dash, r, "⚠ Keine Daten von " + symRealCap + " – Symbol prüfen.", C_BG, C_WARN, tabSz)
+        r += 1
+
+    f_row(dash, r, "Quelle / Indikator", "Wert", "Typ", "Abw. BTC-Preis", "Status", C_HEAD, C_TXT, C_TXT)
+    r += 1
+
+    // ── Realized Price je Quelle, gruppiert Free → Paid ──
+    names = array.from("CoinMetrics (TV)", "Glassnode", "CryptoQuant", "CoinGlass", "Bitcoin Magazine Pro")
+    vals  = array.from(cmRP, f_man(gnRP), f_man(cqRP), f_man(cgRP), f_man(bmRP))
+    types = array.from("Free", gnType, cqType, cgType, bmType)
+    float avgSum = 0.0
+    int   avgN   = 0
+    for p = 0 to 1
+        string grp = p == 0 ? "Free" : "Paid"
+        f_wide(dash, r, p == 0 ? "Realized Price – kostenlos (Free)" : "Realized Price – kostenpflichtig (Paid)", C_SEC, C_TXT, tabSz)
+        r += 1
+        for i = 0 to array.size(names) - 1
+            if array.get(types, i) == grp
+                float v = array.get(vals, i)
+                bool manual = i > 0
+                string st = manual ? (na(v) ? "manuell – leer" : "manuell") : (na(v) ? "keine Daten" : "live (API)")
+                color stc = na(v) ? C_WARN : manual ? C_TXT : C_ON
+                f_row(dash, r, array.get(names, i), f_num(v, "#,###"), grp, na(v) ? "–" : f_pct(close / v - 1), st, C_BG, C_TXT, stc)
+                r += 1
+                if not na(v)
+                    avgSum += v
+                    avgN += 1
+    float avgRP = avgN > 0 ? avgSum / avgN : na
+    f_row(dash, r, "Ø Realized Price (" + str.tostring(avgN) + " Quellen)", f_num(avgRP, "#,###"), "Mix", f_pct(close / avgRP - 1), na(avgRP) ? "–" : close >= avgRP ? "BTC darüber" : "BTC darunter", C_HEAD, color.white, na(avgRP) ? C_OFF : close >= avgRP ? C_ON : C_BAD)
+    r += 1
+
+    // ── Zyklus-Indikatoren ──
+    f_wide(dash, r, "Zyklus-Indikatoren (Boden-Signale)", C_SEC, C_TXT, tabSz)
+    r += 1
+    [t1, c1] = f_status(mvrvOn, sMvrv)
+    f_row(dash, r, "MVRV Ratio", f_num(mvrv, "0.00"), "Free · berechnet", f_thr(mvrv, mvrvThr, "<"), t1, C_BG, C_TXT, c1)
+    r += 1
+    [t2, c2] = f_status(lthOn, sLth)
+    f_row(dash, r, "LTH-SOPR", f_num(lthV, "0.00"), "Paid · manuell", f_thr(lthV, lthThr, "<"), t2, C_BG, C_TXT, c2)
+    r += 1
+    [t3, c3] = f_status(puellOn, sPuell)
+    f_row(dash, r, "Puell Multiple (≈)", f_num(puell, "0.00"), "Free · berechnet", f_thr(puell, puellThr, "<"), t3, C_BG, C_TXT, c3)
+    r += 1
+    [t4, c4] = f_status(wmaOn, sWma)
+    f_row(dash, r, "200-Wochen-MA", f_num(ma200w, "#,###"), "Free · berechnet", f_pct(close / ma200w - 1), t4, C_BG, C_TXT, c4)
+    r += 1
+    [t5, c5] = f_status(mineOn, sMine)
+    f_row(dash, r, "Mining-Produktionskosten", f_num(mineV, "#,###"), "Free · manuell", na(mineV) ? "–" : f_pct(close / mineV - 1), t5, C_BG, C_TXT, c5)
+    r += 1
+    [t6, c6] = f_status(ahrOn, sAhr)
+    f_row(dash, r, "AHR999 Index", f_num(ahr, "0.00"), "Free · berechnet", f_thr(ahr, ahrThr, "<"), t6, C_BG, C_TXT, c6)
+    r += 1
+    [t7, c7] = f_status(riskOn, sRisk)
+    f_row(dash, r, "On-Chain Risk Indicator", f_num(riskV, "0.000"), "Free · manuell", f_thr(riskV, riskThr, "<"), t7, C_BG, C_TXT, c7)
+    r += 1
+    [t8, c8] = f_status(rhodlOn, sRhodl)
+    f_row(dash, r, "RHODL Ratio", f_num(rhodlV, "0.0#"), "Free · manuell", f_thr(rhodlV, rhodlThr, rhodlDir), t8, C_BG, C_TXT, c8)
+    r += 1
+    [t9, c9] = f_status(slOn, sSl)
+    string slVal = na(sthV) or na(lthRpV) ? "–" : str.tostring(sthV, "#,###") + " / " + str.tostring(lthRpV, "#,###")
+    string slDev = na(sthV) or na(lthRpV) ? "Werte eintragen" : "STH vs LTH " + f_pct(sthV / lthRpV - 1)
+    f_row(dash, r, "STH/LTH RP Crossover", slVal, "Paid · manuell", slDev, t9 == "○ inaktiv" ? "○ ausstehend" : t9, C_BG, C_TXT, c9)
+    r += 1
+    [t10, c10] = f_status(rrOn, sRR)
+    f_row(dash, r, "Reserve Risk", f_num(rrV, "0.0000"), "Free · manuell", f_thr(rrV, rrThr, "<"), t10, C_BG, C_TXT, c10)
+    r += 1
+
+    // ── Strategie-Performance ──
+    if showStRows
+        f_wide(dash, r, "Strategie · " + entryMode + (allowShort ? " · Long/Short" : " · Long only"), C_SEC, C_TXT, tabSz)
+        r += 1
+        float netPct = strategy.netprofit / strategy.initial_capital
+        float bhPct  = na(bhStart) ? na : close / bhStart - 1
+        int   nTr    = strategy.closedtrades
+        float winR   = nTr > 0 ? strategy.wintrades / nTr : na
+        float ddPct  = strategy.max_drawdown / strategy.initial_capital
+        string posTx = strategy.position_size > 0 ? "LONG" : strategy.position_size < 0 ? "SHORT" : "flat"
+        f_row(dash, r, "Netto-Gewinn", f_pct(netPct), "vs. Buy&Hold", f_pct(bhPct), na(bhPct) ? "–" : netPct >= bhPct ? "besser" : "schlechter", C_BG, C_TXT, na(bhPct) ? C_OFF : netPct >= bhPct ? C_ON : C_BAD)
+        r += 1
+        f_row(dash, r, "Trades (geschlossen)", str.tostring(nTr), "Trefferquote", na(winR) ? "–" : str.tostring(winR * 100, "0") + " %", "PF " + (strategy.grossloss > 0 ? str.tostring(strategy.grossprofit / strategy.grossloss, "0.00") : "–"), C_BG, C_TXT, C_TXT)
+        r += 1
+        f_row(dash, r, "Max. Drawdown (Equity)", "-" + str.tostring(ddPct * 100, "0.0") + " %", "Position", posTx, strategy.position_size != 0 ? "offen " + f_pct(strategy.openprofit / strategy.equity) : "", C_BG, C_TXT, strategy.position_size > 0 ? C_ON : strategy.position_size < 0 ? C_BAD : C_OFF)
+        r += 1
+
+    // ── Backtest & Zyklus-Analyse ──
+    if showBtRows
+        f_wide(dash, r, "Backtest · Realized-Price-Kreuzungen (Schwelle " + str.tostring(sustainDays) + " Tage)", C_SEC, C_TXT, tabSz)
+        r += 1
+        f_row(dash, r, "Bull-Signale (↑ über RP)", str.tostring(bullCross), "gesamt", str.format("nachhaltig {0} · kurz {1}", bullSust, bullShort), state == 1 ? "läuft: " + str.tostring(phaseDays, "0") + " T" : "", C_BG, C_TXT, C_ON)
+        r += 1
+        f_row(dash, r, "Bear-Signale (↓ unter RP)", str.tostring(bearCross), "gesamt", str.format("Bruch {0} · Dip {1}", bearSust, bearShort), state == -1 ? "läuft: " + str.tostring(phaseDays, "0") + " T" : "", C_BG, C_TXT, C_BAD)
+        r += 1
+        f_row(dash, r, "Aktueller Abstand zum RP", f_pct(distRP), "", state == -1 ? "akt. Max-DD " + f_pct(phaseMinDev) : "", state == 1 ? "über RP" : state == -1 ? "unter RP" : "–", C_BG, C_TXT, state == 1 ? C_ON : C_BAD)
+        r += 1
+        f_row(dash, r, "Tiefster Drawdown unter RP", f_pct(worstDD), "alle Zyklen", "", "", C_BG, C_TXT, C_TXT)
+        r += 1
+        int nCyc = array.size(cycStart)
+        if nCyc > 0 and maxCycles > 0
+            int kFrom = math.max(0, nCyc - maxCycles)
+            for k = nCyc - 1 to kFrom
+                f_row(dash, r, "Zyklus ab " + str.format_time(array.get(cycStart, k), "yyyy-MM-dd", "UTC"), f_pct(array.get(cycDD, k)), "Max-DD", str.tostring(array.get(cycDur, k), "0") + " Tage unter RP", "Bruch", C_BG, C_TXT, C_BAD)
+                r += 1
