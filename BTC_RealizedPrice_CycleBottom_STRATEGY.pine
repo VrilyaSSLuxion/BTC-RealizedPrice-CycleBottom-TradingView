@@ -33,7 +33,7 @@
 //
 //  Roadmap (vorgemerkt): MT4/MT5 Indikator + EA.
 // ═══════════════════════════════════════════════════════════════════════════════
-strategy("BTC Realized Price · Cycle-Bottom Strategy", shorttitle = "RP Strategy", overlay = true, max_labels_count = 500, initial_capital = 10000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, commission_type = strategy.commission.percent, commission_value = 0.1, slippage = 0, pyramiding = 0, process_orders_on_close = false)
+strategy("BTC Realized Price · Cycle-Bottom Strategy", shorttitle = "RP Strat", overlay = true, max_labels_count = 500, calc_on_every_tick = true, initial_capital = 10000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, commission_type = strategy.commission.percent, commission_value = 0.1, slippage = 0, pyramiding = 0, process_orders_on_close = false)
 
 // ═══════════════════════════════ INPUTS ═══════════════════════════════════════
 
@@ -41,8 +41,8 @@ strategy("BTC Realized Price · Cycle-Bottom Strategy", shorttitle = "RP Strateg
 G_RP = "1 · Realized Price – Quellen"
 symRealCap = input.string("COINMETRICS:BTC_MARKETCAPREAL", "Realized-Cap-Symbol (TV)", group = G_RP, tooltip = "Realized Cap in USD. Realized Price = Realized Cap / Umlaufmenge.")
 symSupply  = input.string("GLASSNODE:BTC_SUPPLY", "Umlaufmenge-Symbol (TV)", group = G_RP, tooltip = "Fallback, falls nicht verfügbar: CRYPTOCAP:BTC (Market Cap) / BTC-Tagesschluss.")
-useSmooth  = input.bool(false, "EMA-Glättung", inline = "sm", group = G_RP)
-smoothLen  = input.int(30, "Länge", minval = 1, inline = "sm", group = G_RP)
+useSmooth  = input.bool(false, "EMA-Glättung · Länge", inline = "sm", group = G_RP)
+smoothLen  = input.int(30, "", minval = 1, inline = "sm", group = G_RP)
 
 gnRP   = input.float(0.0, "Glassnode RP $", minval = 0, inline = "gn", group = G_RP, tooltip = "0 = kein Wert eingetragen")
 gnType = input.string("Paid", "", options = ["Free", "Paid"], inline = "gn", group = G_RP)
@@ -55,57 +55,57 @@ bmType = input.string("Free", "", options = ["Free", "Paid"], inline = "bm", gro
 
 // ── 2 · Zyklus-Indikatoren (An/Aus · Schwelle · Gewicht · ggf. manueller Wert) ──
 G_IND = "2 · Zyklus-Indikatoren"
-mvrvOn  = input.bool(true, "MVRV Ratio <", inline = "mvrv", group = G_IND)
+mvrvOn  = input.bool(true, "MVRV Ratio < Schwelle · Gewicht", inline = "mvrv", group = G_IND)
 mvrvThr = input.float(1.0, "", step = 0.05, inline = "mvrv", group = G_IND)
-mvrvW   = input.float(1.0, "Gew.", minval = 0, step = 0.5, inline = "mvrv", group = G_IND)
+mvrvW   = input.float(1.0, "", minval = 0, step = 0.5, inline = "mvrv", group = G_IND)
 
-lthOn   = input.bool(true, "LTH-SOPR <", inline = "lth", group = G_IND)
+lthOn   = input.bool(true, "LTH-SOPR < Schwelle · Gewicht", inline = "lth", group = G_IND)
 lthThr  = input.float(1.0, "", step = 0.01, inline = "lth", group = G_IND)
-lthW    = input.float(1.0, "Gew.", minval = 0, step = 0.5, inline = "lth", group = G_IND)
+lthW    = input.float(1.0, "", minval = 0, step = 0.5, inline = "lth", group = G_IND)
 lthVal  = input.float(0.94, "   ↳ LTH-SOPR Wert (manuell)", minval = 0, step = 0.01, group = G_IND)
 
-puellOn  = input.bool(true, "Puell Multiple <", inline = "pm", group = G_IND)
+puellOn  = input.bool(true, "Puell Multiple < Schwelle · Gewicht", inline = "pm", group = G_IND)
 puellThr = input.float(0.6, "", step = 0.05, inline = "pm", group = G_IND)
-puellW   = input.float(1.0, "Gew.", minval = 0, step = 0.5, inline = "pm", group = G_IND)
+puellW   = input.float(1.0, "", minval = 0, step = 0.5, inline = "pm", group = G_IND)
 
-wmaOn   = input.bool(true, "Preis < 200W-MA ×", inline = "wma", group = G_IND)
+wmaOn   = input.bool(true, "Preis < 200W-MA × Faktor · Gewicht", inline = "wma", group = G_IND)
 wmaFac  = input.float(1.0, "", step = 0.05, inline = "wma", group = G_IND)
-wmaW    = input.float(1.0, "Gew.", minval = 0, step = 0.5, inline = "wma", group = G_IND)
+wmaW    = input.float(1.0, "", minval = 0, step = 0.5, inline = "wma", group = G_IND)
 
-mineOn  = input.bool(true, "Preis < Mining-Kosten", inline = "mine", group = G_IND)
-mineTol = input.float(0.0, "Tol. %", step = 1, inline = "mine", group = G_IND)
-mineW   = input.float(1.0, "Gew.", minval = 0, step = 0.5, inline = "mine", group = G_IND)
+mineOn  = input.bool(true, "Preis < Mining-Kosten · Toleranz % · Gewicht", inline = "mine", group = G_IND)
+mineTol = input.float(0.0, "", step = 1, inline = "mine", group = G_IND)
+mineW   = input.float(1.0, "", minval = 0, step = 0.5, inline = "mine", group = G_IND)
 mineVal = input.float(62862.0, "   ↳ Produktionskosten $ (manuell)", minval = 0, group = G_IND)
 
-ahrOn   = input.bool(true, "AHR999 <", inline = "ahr", group = G_IND)
+ahrOn   = input.bool(true, "AHR999 < Schwelle · Gewicht", inline = "ahr", group = G_IND)
 ahrThr  = input.float(0.45, "", step = 0.05, inline = "ahr", group = G_IND)
-ahrW    = input.float(1.0, "Gew.", minval = 0, step = 0.5, inline = "ahr", group = G_IND)
+ahrW    = input.float(1.0, "", minval = 0, step = 0.5, inline = "ahr", group = G_IND)
 
-riskOn  = input.bool(true, "On-Chain Risk <", inline = "risk", group = G_IND)
+riskOn  = input.bool(true, "On-Chain Risk < Schwelle · Gewicht", inline = "risk", group = G_IND)
 riskThr = input.float(0.1, "", step = 0.01, inline = "risk", group = G_IND)
-riskW   = input.float(1.0, "Gew.", minval = 0, step = 0.5, inline = "risk", group = G_IND)
+riskW   = input.float(1.0, "", minval = 0, step = 0.5, inline = "risk", group = G_IND)
 riskVal = input.float(0.167, "   ↳ On-Chain Risk Wert (manuell)", minval = 0, step = 0.001, group = G_IND)
 
-rhodlOn  = input.bool(true, "RHODL Ratio", inline = "rh", group = G_IND)
+rhodlOn  = input.bool(true, "RHODL Ratio · Richtung · Schwelle · Gewicht", inline = "rh", group = G_IND)
 rhodlDir = input.string(">", "", options = [">", "<"], inline = "rh", group = G_IND)
 rhodlThr = input.float(4.0, "", step = 0.1, inline = "rh", group = G_IND)
-rhodlW   = input.float(1.0, "Gew.", minval = 0, step = 0.5, inline = "rh", group = G_IND)
+rhodlW   = input.float(1.0, "", minval = 0, step = 0.5, inline = "rh", group = G_IND)
 rhodlVal = input.float(4.5, "   ↳ RHODL Wert (manuell)", minval = 0, step = 0.1, group = G_IND, tooltip = "Richtung '>' = hoher Wert gilt als Boden-Signal (Vorgabe). Klassisch markieren niedrige RHODL-Werte Böden → dann '<' wählen und Schwelle anpassen.")
 
-slOn    = input.bool(true, "STH-RP > LTH-RP (Bull-Bestätigung)", inline = "sl", group = G_IND)
-slW     = input.float(1.0, "Gew.", minval = 0, step = 0.5, inline = "sl", group = G_IND)
+slOn    = input.bool(true, "STH-RP > LTH-RP (Bull-Bestätigung) · Gewicht", inline = "sl", group = G_IND)
+slW     = input.float(1.0, "", minval = 0, step = 0.5, inline = "sl", group = G_IND)
 sthVal  = input.float(0.0, "   ↳ STH Realized Price $ (manuell)", minval = 0, group = G_IND)
 lthRPv  = input.float(0.0, "   ↳ LTH Realized Price $ (manuell)", minval = 0, group = G_IND)
 
-rrOn    = input.bool(true, "Reserve Risk <", inline = "rr", group = G_IND)
+rrOn    = input.bool(true, "Reserve Risk < Schwelle · Gewicht", inline = "rr", group = G_IND)
 rrThr   = input.float(0.0026, "", step = 0.0001, inline = "rr", group = G_IND)
-rrW     = input.float(1.0, "Gew.", minval = 0, step = 0.5, inline = "rr", group = G_IND)
+rrW     = input.float(1.0, "", minval = 0, step = 0.5, inline = "rr", group = G_IND)
 rrVal   = input.float(0.0, "   ↳ Reserve Risk Wert (manuell)", minval = 0, step = 0.0001, group = G_IND)
 
 // ── 3 · Meta-Score ──────────────────────────────────────────────────────────────
 G_SC = "3 · Meta-Score"
-scoreBgOn = input.bool(true, "Hintergrund färben, wenn Score ≥", inline = "sc", group = G_SC)
-scoreThr  = input.float(60.0, "%", minval = 0, maxval = 100, inline = "sc", group = G_SC)
+scoreBgOn = input.bool(true, "Hintergrund färben, wenn Score ≥ (%)", inline = "sc", group = G_SC)
+scoreThr  = input.float(60.0, "", minval = 0, maxval = 100, inline = "sc", group = G_SC)
 
 // ── 4 · Backtest ────────────────────────────────────────────────────────────────
 G_BT = "4 · Backtest & Zyklus-Analyse"
@@ -119,14 +119,14 @@ confirmDays = input.int(0, "Bestätigung: Kreuzung muss X Tage bestehen", minval
 
 // ── 6 · Darstellung ─────────────────────────────────────────────────────────────
 G_VIS = "6 · Darstellung"
-rpColor    = input.color(#f7931a, "Realized Price", inline = "rpc", group = G_VIS)
-rpWidth    = input.int(3, "Stärke", minval = 1, maxval = 5, inline = "rpc", group = G_VIS)
+rpColor    = input.color(#f7931a, "Realized Price · Farbe · Stärke", inline = "rpc", group = G_VIS)
+rpWidth    = input.int(3, "", minval = 1, maxval = 5, inline = "rpc", group = G_VIS)
 showSrc    = input.bool(false, "Einzelquellen-Linien", group = G_VIS)
 showLevels = input.bool(true, "200W-MA & Mining-Kosten-Linie", group = G_VIS)
 showSthLth = input.bool(false, "STH/LTH-RP-Linien", group = G_VIS)
 recentBars = input.int(120, "Manuelle Linien: letzte N Kerzen", minval = 10, group = G_VIS)
-showBand   = input.bool(true, "Support-Band bei", inline = "band", group = G_VIS)
-bandPct    = input.float(75.0, "% des RP", minval = 1, maxval = 100, inline = "band", group = G_VIS)
+showBand   = input.bool(true, "Support-Band bei (% des RP)", inline = "band", group = G_VIS)
+bandPct    = input.float(75.0, "", minval = 1, maxval = 100, inline = "band", group = G_VIS)
 
 // ── 7 · Dashboard ───────────────────────────────────────────────────────────────
 G_TAB = "7 · Dashboard"
@@ -138,14 +138,14 @@ showBtRows = input.bool(true, "Backtest-Zeilen anzeigen", group = G_TAB)
 // ── 8 · Strategie ───────────────────────────────────────────────────────────────
 G_ST = "8 · Strategie"
 entryMode   = input.string("RP-Kreuzung", "Entry-Modus", options = ["RP-Kreuzung", "RP-Kreuzung + Score-Filter", "Score-Schwelle"], group = G_ST, tooltip = "RP-Kreuzung: bestätigter Buy.\nRP-Kreuzung + Score-Filter: Buy nur, wenn der Score in den letzten N Kerzen die Entry-Schwelle erreicht hat.\nScore-Schwelle: Entry, sobald der Score die Schwelle von unten kreuzt (Exit weiter über RP-Sell / SL / TP).")
-entryScore  = input.float(50.0, "Entry-Score ≥ %", minval = 0, maxval = 100, inline = "es", group = G_ST)
-scoreLookbk = input.int(365, "Lookback (Kerzen)", minval = 1, inline = "es", group = G_ST)
+entryScore  = input.float(50.0, "Entry-Score ≥ % · Lookback (Kerzen)", minval = 0, maxval = 100, inline = "es", group = G_ST)
+scoreLookbk = input.int(365, "", minval = 1, inline = "es", group = G_ST)
 allowShort  = input.bool(false, "Short-Trades erlauben (Sell-Signal = Short)", group = G_ST)
-stopOn      = input.bool(false, "Stop-Loss", inline = "stp", group = G_ST)
-stopPct     = input.float(30.0, "% vom Einstieg", minval = 0.1, step = 1, inline = "stp", group = G_ST)
+stopOn      = input.bool(false, "Stop-Loss (% vom Einstieg)", inline = "stp", group = G_ST)
+stopPct     = input.float(30.0, "", minval = 0.1, step = 1, inline = "stp", group = G_ST)
 tpOn        = input.bool(false, "Take-Profit bei MVRV >", inline = "tp", group = G_ST)
 tpMvrv      = input.float(3.5, "", minval = 1, step = 0.1, inline = "tp", group = G_ST)
-startDate   = input.time(timestamp("UTC", 2011, 1, 1, 0, 0), "Backtest ab", group = G_ST)
+startDate   = input.time(1293840000000, "Backtest ab (Standard 01.01.2011)", group = G_ST)
 showStRows  = input.bool(true, "Strategie-Stats im Dashboard", group = G_ST)
 
 // ═══════════════════════════════ HELFER ═══════════════════════════════════════
