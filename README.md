@@ -12,11 +12,12 @@ TradingView-**Indikator** und **Strategie** (Pine Script v6) für Bitcoin. Das S
 |---|---|
 | [`BTC_RealizedPrice_MultiSource_CycleBottom.pine`](BTC_RealizedPrice_MultiSource_CycleBottom.pine) | **Indikator**: Dashboard, Linien, Labels, Alerts |
 | [`BTC_RealizedPrice_CycleBottom_STRATEGY.pine`](BTC_RealizedPrice_CycleBottom_STRATEGY.pine) | **Strategie**: gleiche Logik + Ein-/Ausstiege für den Strategietester |
+| [`CHANGELOG.md`](CHANGELOG.md) | Was sich in jeder Version geändert hat |
 | `backtests/` | Platz für Backtest-Ergebnisse (siehe unten) |
 
 ### Versionen
 
-Alle Stände liegen als Commits mit Tag vor. Der Tag zeigt den Code genau so, wie er an diesem Tag war.
+Alle Stände liegen als Commits mit Tag und als [Release](https://github.com/VrilyaSSLuxion/BTC-RealizedPrice-CycleBottom-TradingView/releases) zum Herunterladen vor. Was sich jeweils geändert hat, steht ausführlich in der [CHANGELOG.md](CHANGELOG.md).
 
 | Tag | Datum | Inhalt |
 |---|---|---|
