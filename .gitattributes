@@ -1,0 +1,4 @@
+*.ex5 binary
+*.mq5 text eol=crlf
+*.mqh text eol=crlf
+MT5/MQL5/**/*.csv text eol=lf

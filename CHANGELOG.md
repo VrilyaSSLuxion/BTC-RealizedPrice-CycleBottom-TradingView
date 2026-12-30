@@ -1,12 +1,30 @@
 # Änderungen je Version
 
-Jede Version ist ein Git-Tag (`v1`, `v2`, …) und ein [Release](https://github.com/VrilyaSSLuxion/BTC-RealizedPrice-CycleBottom-TradingView/releases) mit den `.pine`-Dateien genau dieses Stands zum Herunterladen.
+Jede Version ist ein Git-Tag (`v1`, `v2`, …) und ein [Release](https://github.com/VrilyaSSLuxion/BTC-RealizedPrice-CycleBottom-TradingView/releases) mit den Dateien genau dieses Stands zum Herunterladen.
 
-| Version | Indikator | Strategie |
-|---|---|---|
-| v1 | ✅ neu | – |
-| v2 | unverändert | ✅ neu |
-| v3 | geändert | geändert |
+| Version | TradingView-Indikator | TradingView-Strategie | MetaTrader 5 |
+|---|---|---|---|
+| v1 | ✅ neu | – | – |
+| v2 | unverändert | ✅ neu | – |
+| v3 | geändert | geändert | – |
+| v4 | unverändert | unverändert | ✅ neu (v1) |
+
+---
+
+## v4 – 30.12.2026 · Version für MetaTrader 5
+
+**Neu im Ordner [`MT5/`](MT5/README.md):**
+- **Indikator** `BTC_RealizedPrice_v1`: Realized Price, Kapitulationszone, 200-Wochen-MA, BUY/SELL mit Datum und Preis, Dashboard mit den 10 Zyklus-Indikatoren, Boden-Wahrscheinlichkeit, Backtest der Kreuzungen, Alarme.
+- **Expert Advisor** `BTC_RealizedPrice_EA_v1`: gleiche Regeln wie die TradingView-Strategie (3 Einstiegs-Modi, Short, Stop-Loss, Take-Profit nach MVRV). Zusätzlich drei Arten der Positionsgröße und Nachholen eines verpassten Ausstiegs.
+- **Dienst** `BTC_RealizedPrice_Update_v1`: lädt jeden Tag den neuen Realized Price von Coin Metrics.
+- Realized Price ab Juli 2010 ist fest eingebaut, die Historie stimmt also sofort.
+
+**Neu in [`backtests/`](backtests/MT5_BTCUSD_2015-2026.md):** 24 Einstellungen in Tag, Woche und Monat, BTCUSD 2015–2026, verglichen mit Kaufen und Halten.
+
+**Anders als in TradingView:** Es zählt immer der Realized Price vom Vortag, damit sich Signale nicht nachträglich ändern. MT5-Wochenkerzen laufen von Sonntag bis Samstag. Details in der [Anleitung](MT5/README.md#unterschiede-zu-tradingview).
+
+**Rechenlogik:** wie v3. **TradingView-Dateien:** unverändert.
+**Geprüft:** Alle Werte und Signale des Indikators sowie alle Trades des EA gegen eine unabhängige Rechnung. Echte Orders beim Broker sind noch nicht getestet, bitte zuerst im Demokonto laufen lassen.
 
 ---
 

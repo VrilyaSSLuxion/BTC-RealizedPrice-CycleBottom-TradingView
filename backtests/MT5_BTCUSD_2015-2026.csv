@@ -1,0 +1,37 @@
+zeiteinheit;einstieg;mvrv_tp;bestaetigung_tage;erster_kauf;endkapital;max_rueckgang_prozent;trades;swap
+Tag;RP-Kreuzung;0;0;2015-07-28;512328.33;85.5;12;-295523.13
+Tag;RP-Kreuzung;0;7;2015-11-03;391501.80;88.9;4;-234958.89
+Tag;RP-Kreuzung;1;0;2015-07-28;510581.49;75.6;12;-206149.26
+Tag;RP-Kreuzung;1;7;2015-11-03;553507.77;76.2;4;-221342.28
+Tag;RP-Kreuzung + Score-Filter;0;0;2015-07-28;512328.33;85.5;12;-295523.13
+Tag;RP-Kreuzung + Score-Filter;0;7;2015-11-03;391501.80;88.9;4;-234958.89
+Tag;RP-Kreuzung + Score-Filter;1;0;2015-07-28;510581.49;75.6;12;-206149.26
+Tag;RP-Kreuzung + Score-Filter;1;7;2015-11-03;553507.77;76.2;4;-221342.28
+Tag;Score-Schwelle;0;0;2015-03-19;1411019.56;82.0;6;-734360.85
+Tag;Score-Schwelle;0;7;2015-03-19;701054.37;85.0;6;-435993.76
+Tag;Score-Schwelle;1;0;2015-03-19;1037245.40;76.0;7;-410076.79
+Tag;Score-Schwelle;1;7;2015-03-19;737826.79;76.1;8;-298460.15
+Woche;RP-Kreuzung;0;0;2015-01-01;212346.93;88.2;7;-160516.15
+Woche;RP-Kreuzung;0;7;2015-11-09;422152.14;87.5;4;-247584.48
+Woche;RP-Kreuzung;1;0;2015-01-01;502287.83;76.2;7;-222049.96
+Woche;RP-Kreuzung;1;7;2015-11-09;772373.08;76.2;4;-296680.11
+Woche;RP-Kreuzung + Score-Filter;0;0;2015-01-01;212346.93;88.2;7;-160516.15
+Woche;RP-Kreuzung + Score-Filter;0;7;2015-11-09;422152.14;87.5;4;-247584.48
+Woche;RP-Kreuzung + Score-Filter;1;0;2015-01-01;502287.83;76.2;7;-222049.96
+Woche;RP-Kreuzung + Score-Filter;1;7;2015-11-09;772373.08;76.2;4;-296680.11
+Woche;Score-Schwelle;0;0;2015-01-05;353755.79;84.5;4;-186090.67
+Woche;Score-Schwelle;0;7;2015-01-05;1013403.32;84.3;6;-550833.79
+Woche;Score-Schwelle;1;0;2015-01-05;279098.32;76.3;4;-133377.53
+Woche;Score-Schwelle;1;7;2015-01-05;2296470.66;76.1;8;-857571.51
+Monat;RP-Kreuzung;0;0;2015-11-02;387518.45;88.8;4;-237932.45
+Monat;RP-Kreuzung;0;7;2015-12-01;229235.69;93.6;3;-138136.89
+Monat;RP-Kreuzung;1;0;2015-11-02;387518.45;88.8;4;-237932.45
+Monat;RP-Kreuzung;1;7;2015-12-01;229235.69;93.6;3;-138136.89
+Monat;RP-Kreuzung + Score-Filter;0;0;2015-11-02;387518.45;88.8;4;-237932.45
+Monat;RP-Kreuzung + Score-Filter;0;7;2015-12-01;229235.69;93.6;3;-138136.89
+Monat;RP-Kreuzung + Score-Filter;1;0;2015-11-02;387518.45;88.8;4;-237932.45
+Monat;RP-Kreuzung + Score-Filter;1;7;2015-12-01;229235.69;93.6;3;-138136.89
+Monat;Score-Schwelle;0;0;2015-01-01;163451.55;84.3;3;-73481.48
+Monat;Score-Schwelle;0;7;2015-01-01;138927.96;86.8;4;-65636.89
+Monat;Score-Schwelle;1;0;2015-01-01;163451.55;84.3;3;-73481.48
+Monat;Score-Schwelle;1;7;2015-01-01;138927.96;86.8;4;-65636.89

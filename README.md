@@ -1,6 +1,6 @@
 # BTC Realized Price · Multi-Source & Zyklus-Boden-Modell
 
-TradingView-**Indikator** und **Strategie** (Pine Script v6) für Bitcoin. Das Skript zeigt den **Realized Price** aus mehreren Datenquellen und prüft 10 Zyklus-Indikatoren. Daraus berechnet es eine **Boden-Wahrscheinlichkeit** in % und wertet historisch alle Kreuzungen des Preises mit dem Realized Price aus.
+**Indikator** und **Strategie** für Bitcoin: für TradingView (Pine Script v6) und für MetaTrader 5 (Indikator + Expert Advisor). Das Skript zeigt den **Realized Price** aus mehreren Datenquellen und prüft 10 Zyklus-Indikatoren. Daraus berechnet es eine **Boden-Wahrscheinlichkeit** in % und wertet historisch alle Kreuzungen des Preises mit dem Realized Price aus.
 
 > Kein Anlageberatungs-Tool. Die Signale sind Modell-Ausgaben, keine Kauf- oder Verkaufsempfehlungen.
 
@@ -13,7 +13,8 @@ TradingView-**Indikator** und **Strategie** (Pine Script v6) für Bitcoin. Das S
 | [`BTC_RealizedPrice_MultiSource_CycleBottom.pine`](BTC_RealizedPrice_MultiSource_CycleBottom.pine) | **Indikator**: Dashboard, Linien, Labels, Alerts |
 | [`BTC_RealizedPrice_CycleBottom_STRATEGY.pine`](BTC_RealizedPrice_CycleBottom_STRATEGY.pine) | **Strategie**: gleiche Logik + Ein-/Ausstiege für den Strategietester |
 | [`CHANGELOG.md`](CHANGELOG.md) | Was sich in jeder Version geändert hat |
-| `backtests/` | Platz für Backtest-Ergebnisse (siehe unten) |
+| [`MT5/`](MT5/README.md) | **MetaTrader 5**: Indikator, Expert Advisor und Update-Dienst, mit Anleitung |
+| [`backtests/`](backtests/) | Backtest-Ergebnisse |
 
 ### Versionen
 
@@ -23,11 +24,20 @@ Alle Stände liegen als Commits mit Tag und als [Release](https://github.com/Vri
 |---|---|---|
 | `v1` | 25.11.2026 | Erster Indikator: Multi-Source-Dashboard, 10 Zyklus-Indikatoren, Meta-Score, Backtest, Buy/Sell-Labels |
 | `v2` | 25.11.2026 | Strategie-Version dazu: 3 Entry-Modi, Short optional, Stop-Loss, MVRV-Take-Profit, Performance im Dashboard |
+| `v4` | 30.12.2026 | **MetaTrader-5-Version**: Indikator, Expert Advisor und Update-Dienst. Dazu Backtest 2015–2026. TradingView-Dateien unverändert. |
 | `v3` | 18.12.2026 | Kompilier-Fix in TradingView: `input.time()` braucht eine feste Zahl, Inline-Warnungen bereinigt, Kurznamen ≤ 10 Zeichen, `calc_on_every_tick` in der Strategie. **Strategie in TradingView fehlerfrei kompiliert.** |
 
 ---
 
-## Schnellstart
+## MetaTrader 5
+
+[![MT5-Version im Wochenchart](MT5/bilder/indikator-und-ea-wochenchart.png)](MT5/README.md)
+
+Gleiche Logik wie in TradingView, der Realized Price ab 2010 ist eingebaut. Installation, Einstellungen und Unterschiede: [MT5/README.md](MT5/README.md). ZIP zum Herunterladen: [Releases](https://github.com/VrilyaSSLuxion/BTC-RealizedPrice-CycleBottom-TradingView/releases).
+
+---
+
+## Schnellstart (TradingView)
 
 1. TradingView → **Pine Editor** → Inhalt einer `.pine`-Datei komplett einfügen.
    Ob Indikator oder Strategie, entscheidet die erste Code-Zeile (`indicator(...)` bzw. `strategy(...)`). Die Vorlage beim Anlegen des Skripts spielt keine Rolle.
@@ -139,7 +149,8 @@ Das Dashboard zeigt zusätzlich Netto-Gewinn im Vergleich zu Buy & Hold, Trades,
 
 ## Backtest-Ergebnisse
 
-Noch keine gespeichert. Geplant: Strategietester-Berichte (BTCUSD 1D, ab 2011) je Entry-Modus als Export und Screenshot im Ordner `backtests/`, mit Datum und Einstellungen im Dateinamen.
+- **MT5, BTCUSD 2015–2026:** [Tag, Woche und Monat in 24 Einstellungen](backtests/MT5_BTCUSD_2015-2026.md), verglichen mit Kaufen und Halten. Kurz: Die reine RP-Kreuzung war im Tageschart ×51, einfaches Halten mit denselben Kosten ×99.
+- **TradingView:** noch offen (BTCUSD 1D ab 2011, je Entry-Modus).
 
 ---
 
@@ -148,9 +159,13 @@ Noch keine gespeichert. Geplant: Strategietester-Berichte (BTCUSD 1D, ab 2011) j
 - [x] TradingView-Indikator (v1)
 - [x] TradingView-Strategie (v2)
 - [x] In TradingView fehlerfrei kompiliert (v3, Strategie)
-- [ ] Backtests je Entry-Modus auswerten und hier ablegen
-- [ ] **MT4/MT5-Versionen** (Indikator + EA) mit derselben Logik. On-Chain-Daten gibt es in MetaTrader nicht. Sie kommen dort über manuelle Eingaben oder eine CSV-Datei.
+- [x] **MT5-Version**: Indikator, EA und Update-Dienst (v4)
+- [x] Backtest in MT5 je Einstiegs-Modus (v4)
+- [ ] Backtest in TradingView je Entry-Modus
+- [ ] MT4-Version (Indikator + EA)
 
 ---
+
+Realized-Price-Daten der MT5-Version: Coin Metrics Community Data ([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), nicht kommerziell).
 
 Idee mit DeepSeek, umgesetzt mit Claude (Anthropic). Inspiriert von Open-Source-Ansätzen wie „Realized Price by Baal Hadad v2“, aber eigenständig neu aufgebaut.

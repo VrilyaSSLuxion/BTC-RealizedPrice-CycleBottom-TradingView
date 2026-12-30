@@ -1,3 +1,7 @@
 # Backtests
 
-Hier kommen Strategietester-Berichte hin (Export + Screenshot), z. B. `2026-12-18_BTCUSD_1D_RP-Kreuzung.csv`.
+| Datei | Plattform | Inhalt |
+|---|---|---|
+| [`MT5_BTCUSD_2015-2026.md`](MT5_BTCUSD_2015-2026.md) | MetaTrader 5 | Tag, Woche, Monat in 24 Einstellungen, verglichen mit Kaufen und Halten |
+
+Weitere Berichte kommen nach demselben Muster dazu: Plattform, Symbol und Zeitraum im Dateinamen.
